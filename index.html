@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Sem Site</title>
+<style>
+:root{--bg:#060e0a;--card:#0c1a14;--line:#1d3328;--fg:#eef4ef;--mut:#8ba597;--ac:#b4f04b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.4}
+.w{max-width:560px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:28px;margin:0 0 6px;display:flex;gap:10px;align-items:center}
+p.s{color:var(--mut);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:20px;margin-bottom:16px}
+label{display:block;font-size:12px;letter-spacing:.08em;color:var(--mut);margin:14px 0 6px;text-transform:uppercase}
+input,select{width:100%;background:#040a07;border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--fg);font-size:16px}
+input:focus{outline:0;border-color:var(--ac)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.chip{border:1px solid var(--line);background:none;color:var(--fg);border-radius:99px;padding:8px 14px;font-size:14px;cursor:pointer}
+.chip.on{background:var(--ac);color:#102000;border-color:var(--ac)}
+.btn{width:100%;border:0;border-radius:16px;background:var(--ac);color:#102000;font-weight:700;font-size:17px;padding:16px;cursor:pointer}
+.btn:disabled{opacity:.6}
+.b2{display:inline-block;border:1px solid var(--line);color:var(--fg);background:none;border-radius:12px;padding:10px 14px;font-size:15px;text-decoration:none;cursor:pointer;margin:0 8px 8px 0}
+.b3{width:100%;border:1px solid var(--ac);color:var(--ac);background:none;border-radius:14px;padding:14px;font-weight:600;font-size:15px;cursor:pointer}
+.tag{background:var(--ac);color:#102000;border-radius:99px;padding:4px 12px;font-size:13px;font-weight:700;white-space:nowrap}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.top h3{margin:0;font-size:19px}.m{color:var(--mut);font-size:14px;margin:6px 0}
+textarea{width:100%;min-height:150px;margin-top:10px;background:#040a07;border:1px solid var(--line);border-radius:14px;padding:12px;color:var(--fg);font:inherit}
+.err{color:#ff8a8a;margin:10px 0 0;min-height:1em}
+#login{min-height:80vh;display:flex;flex-direction:column;justify-content:center}
+.hide{display:none}
+</style></head><body><div class="w">
+
+<div id="login">
+ <h1>📡 Radar Sem Site</h1>
+ <label for="pw">Sua senha</label>
+ <input id="pw" type="password" autocomplete="current-password">
+ <div class="err" id="lerr"></div>
+ <button class="btn" id="go" style="margin-top:12px">Entrar</button>
+</div>
+
+<div id="app" class="hide">
+ <h1>📡 Radar Sem Site</h1>
+ <p class="s">Encontre empresas locais sem site (ou só com Instagram) e mande uma mensagem de venda pronta.</p>
+ <div class="card">
+  <label>Tipo de empresa</label><input id="tipo" value="Pizzaria">
+  <label>Cidade / Bairro</label><input id="cid" placeholder="Ex.: Campinas SP">
+  <label>Profundidade</label>
+  <select id="lim"><option>20</option><option>50</option><option>100</option><option>200</option></select>
+  <div class="chips" id="chips"></div>
+  <button class="btn" id="busca">🔍 Buscar empresas sem site</button>
+  <div class="err" id="err"></div>
+ </div>
+ <p class="s" id="res"></p>
+ <div id="list"></div>
+</div>
+
+<script>
+const HASH="9030b052e1d95f27d48dee90c1f60f5b5914632452051f4bf966cab974f2651a";
+async function sha(s){
+  if(window.crypto&&crypto.subtle){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+  return null;
+}
+const $=id=>document.getElementById(id);
+async function entrar(){
+  const h=await sha($("pw").value);
+  if(h===HASH){try{sessionStorage.setItem("ok","1")}catch(e){}show()}
+  else $("lerr").textContent=h===null?"Abra o site em https (ou localmente) para o login funcionar.":"Senha incorreta.";
+}
+function show(){$("login").classList.add("hide");$("app").classList.remove("hide")}
+$("go").onclick=entrar;$("pw").onkeydown=e=>{if(e.key==="Enter")entrar()};
+try{if(sessionStorage.getItem("ok")==="1")show()}catch(e){}
+
+// categoria -> filtros OpenStreetMap
+const CATS={
+ "pizzaria":['["amenity"~"restaurant|fast_food"]["cuisine"~"pizza"]','["name"~"pizza",i]'],
+ "lanchonete":['["amenity"="fast_food"]','["name"~"lanche",i]'],
+ "sorveteria":['["amenity"="ice_cream"]','["name"~"sorvete",i]'],
+ "hamburgueria":['["cuisine"~"burger"]','["name"~"hamb[uú]rguer|burger",i]'],
+ "açaí":['["name"~"a[cç]a[ií]",i]'],
+ "clínica odontológica":['["amenity"="dentist"]','["healthcare"="dentist"]'],
+ "clínica de estética":['["shop"="beauty"]','["name"~"est[eé]tica",i]'],
+ "engenharia":['["office"="engineer"]','["name"~"engenharia",i]'],
+ "construtora":['["office"="construction_company"]','["name"~"construtora",i]'],
+ "engenheiro civil":['["office"="engineer"]','["name"~"engenheiro",i]'],
+ "salão de beleza":['["shop"="hairdresser"]','["shop"="beauty"]'],
+ "pet shop":['["shop"="pet"]','["name"~"pet ?shop",i]'],
+ "oficina mecânica":['["shop"="car_repair"]','["name"~"mec[aâ]nica",i]'],
+ "academia":['["leisure"="fitness_centre"]','["name"~"academia",i]'],
+ "advogado":['["office"="lawyer"]','["name"~"advog",i]']
+};
+["Pizzaria","Lanchonete","Sorveteria","Hamburgueria","Açaí","Clínica odontológica","Clínica de estética","Engenharia","Construtora","Engenheiro civil","Salão de beleza","Pet shop","Oficina mecânica","Academia","Advogado"].forEach(n=>{
+ const b=document.createElement("button");b.className="chip"+(n==="Pizzaria"?" on":"");b.textContent=n;
+ b.onclick=()=>{$("tipo").value=n;document.querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c===b))};
+ $("chips").appendChild(b)});
+
+const OV=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"];
+async function tfetch(u,o,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{return await fetch(u,{...o,signal:c.signal})}finally{clearTimeout(t)}}
+async function overpass(q,st){
+  let last;
+  for(let rodada=0;rodada<2;rodada++){
+    for(let i=0;i<OV.length;i++){
+      st("Consultando servidor "+(i+1)+" de "+OV.length+(rodada?" (2ª tentativa)":"")+"...");
+      try{
+        const r=await tfetch(OV[i],{method:"POST",body:"data="+encodeURIComponent(q)},25000);
+        const t=(await r.text()).trim();
+        if(t[0]!=="{")throw new Error("servidor sobrecarregado");
+        const j=JSON.parse(t);
+        if(j.remark&&/timed out|out of memory/i.test(j.remark)&&!j.elements.length)throw new Error("consulta pesada demais");
+        return j;
+      }catch(e){last=e}
+    }
+    if(!rodada){st("Servidores ocupados, aguardando 4 segundos...");await new Promise(r=>setTimeout(r,4000))}
+  }
+  throw new Error(last&&last.name==="AbortError"?"os servidores demoraram demais":(last?last.message:"falha de conexão"));
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+
+$("busca").onclick=async()=>{
+  const tipo=$("tipo").value.trim(),cid=$("cid").value.trim(),lim=+$("lim").value;
+  $("err").textContent="";$("list").innerHTML="";$("res").textContent="";
+  if(!tipo||!cid){$("err").textContent="Preencha o tipo e a cidade/bairro.";return}
+  $("busca").disabled=true;$("busca").textContent="Buscando...";
+  const st=t=>{$("res").textContent=t};
+  try{
+    st("Localizando "+cid+"...");
+    const gr=await tfetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q="+encodeURIComponent(cid),{},15000);
+    const g=await gr.json();
+    if(!g.length)throw new Error("local não encontrado. Tente 'Bairro, Cidade'.");
+    let [s,n,w,e]=g[0].boundingbox.map(Number),nota="";
+    if(n-s>0.1||e-w>0.1){const cy=(s+n)/2,cx=(w+e)/2;s=cy-0.05;n=cy+0.05;w=cx-0.05;e=cx+0.05;nota=" (área grande: busquei só no centro, use um bairro para ver outras regiões)"}
+    const bb=`(${s},${w},${n},${e})`;
+    const key='[~"^(amenity|shop|office|leisure|healthcare|craft)$"~"."]';
+    const f=(CATS[tipo.toLowerCase()]||[`["name"~"${tipo.replace(/["\\]/g,"")}",i]`]).map(x=>x.includes('["name"~')?x+key:x);
+    const q=`[out:json][timeout:25];(`+f.map(x=>`nwr${x}["name"]${bb};`).join("")+`);out center tags 300;`;
+    const d=await overpass(q,st);
+    const seen=new Set(),all=d.elements.filter(x=>x.tags&&x.tags.name&&!seen.has(x.id)&&seen.add(x.id)).slice(0,lim);
+    const sem=all.filter(x=>!(x.tags.website||x.tags["contact:website"]||x.tags.url));
+    if(!all.length)$("res").textContent="Nada encontrado nessa região. O OpenStreetMap pode ter poucos cadastros ali; tente outro bairro ou outro tipo."+nota;
+    else $("res").innerHTML=`<b>${sem.length}</b> sem site próprio, de ${all.length} empresas encontradas.`+esc(nota);
+    sem.forEach(x=>card(x,tipo));
+  }catch(er){$("res").textContent="";$("err").textContent="Erro: "+(er.name==="AbortError"?"demorou demais":er.message)+". Tente um bairro menor ou espere alguns segundos."}
+  $("busca").disabled=false;$("busca").textContent="🔍 Buscar empresas sem site";
+};
+
+function card(x,tipo){
+  const t=x.tags,lat=x.lat||(x.center&&x.center.lat),lon=x.lon||(x.center&&x.center.lon);
+  const end=[t["addr:street"]&&(t["addr:street"]+(t["addr:housenumber"]?", "+t["addr:housenumber"]:"")),t["addr:suburb"]||t["addr:neighbourhood"],t["addr:city"]].filter(Boolean).join(" - ")||"Endereço não informado";
+  const tel=t.phone||t["contact:phone"]||t["contact:whatsapp"]||"";
+  const ig=t["contact:instagram"]||t.instagram||"";
+  const maps="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(t.name+" "+(lat?lat+","+lon:end));
+  const d=document.createElement("div");d.className="card";
+  d.innerHTML=`<div class="top"><div><h3>${esc(t.name)}</h3><div class="m">${esc(tipo)}</div></div><span class="tag">${ig?"Só Instagram":"Sem site"}</span></div>
+  <div class="m">📍 ${esc(end)}</div>${tel?`<div class="m">📞 ${esc(tel)}</div>`:""}${ig?`<div class="m">📷 ${esc(ig)}</div>`:""}
+  <a class="b2" target="_blank" rel="noopener" href="${maps}">↗ Maps</a>
+  <button class="b3">✨ Escrever mensagem de venda</button><div class="out"></div>`;
+  d.querySelector(".b3").onclick=()=>{
+    const msg=mensagem(t.name,tipo,!!ig);
+    const digits=tel.replace(/\D/g,""),wa=digits?"https://wa.me/"+(digits.length<=11?"55":"")+digits+"?text="+encodeURIComponent(msg):"";
+    const o=d.querySelector(".out");
+    o.innerHTML=`<textarea></textarea><button class="b2" data-c>Copiar</button>${wa?`<a class="b2" target="_blank" rel="noopener" href="${wa}">Abrir no WhatsApp</a>`:""}`;
+    o.querySelector("textarea").value=msg;
+    o.querySelector("[data-c]").onclick=function(){navigator.clipboard.writeText(o.querySelector("textarea").value);this.textContent="Copiado ✓"};
+  };
+  $("list").appendChild(d);
+}
+const V=[
+ (n,t,i)=>`Olá, tudo bem? Vi a ${n} no Google e notei que ${i?"vocês só têm Instagram":"vocês ainda não têm um site"}. Hoje muita gente pesquisa ${t.toLowerCase()} no celular antes de decidir onde ir, e um site simples com cardápio/serviços, endereço e botão de WhatsApp traz clientes novos todo mês. Posso criar um para vocês, rápido e com preço acessível. Posso te mostrar um exemplo?`,
+ (n,t,i)=>`Oi! Sou desenvolvedor(a) web e encontrei a ${n} pesquisando ${t.toLowerCase()} na região. Percebi que ${i?"o negócio só aparece no Instagram":"não há um site"}, e isso faz vocês perderem clientes que buscam no Google. Monto um site profissional, pronto para celular, com WhatsApp e localização. Quer que eu envie uma proposta sem compromisso?`,
+ (n,t,i)=>`Boa tarde! Tudo certo? Estava vendo ${t.toLowerCase()} por aqui e a ${n} chamou atenção. Reparei que ${i?"vocês dependem só do Instagram":"falta um site"}. Posso fazer uma página que aparece no Google e leva o cliente direto para o seu WhatsApp. Se tiver interesse, te mando um modelo pronto hoje mesmo.`
+];
+let vi=0;function mensagem(n,t,i){return V[vi++%V.length](n,t,i)}
+</script></div></body></html>
